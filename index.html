@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>B-Tree Visualizer</title>
+<style>
+  body { 
+    font-family: Arial, sans-serif; 
+    padding: 20px; 
+    background: linear-gradient(120deg, #f6f9fc, #e3f2fd);
+  }
+  h1 { 
+    text-align: center; 
+    color: #2c3e50; 
+    margin-bottom: 20px; 
+  }
+  .controls { 
+    margin-bottom: 20px; 
+    text-align: center; 
+  }
+  input { 
+    width: 70px; 
+    padding: 5px; 
+    margin: 5px;
+    border-radius: 5px;
+    border: 1px solid #3498db;
+  }
+  button { 
+    margin: 5px;
+    padding: 7px 15px;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    background: #3498db; 
+    color: white;
+    font-weight: bold;
+    transition: 0.3s;
+  }
+  button:hover {
+    background: #2980b9;
+  }
+  #treeContainer { 
+    min-height: 400px; 
+    position: relative; 
+    border: 2px dashed #2980b9; 
+    padding: 10px; 
+    background: #ffffff; 
+    border-radius: 10px;
+    overflow-x: auto;
+  }
+  .node { 
+    position: absolute; 
+    background: #ecf0f1; 
+    border: 2px solid #2c3e50; 
+    padding: 5px 8px; 
+    display: flex; 
+    gap: 5px; 
+    border-radius: 10px;
+    box-shadow: 2px 2px 6px rgba(0,0,0,0.2);
+  }
+  .key { 
+    width: 35px; 
+    height: 35px; 
+    display: flex; 
+    align-items: center; 
+    justify-content: center; 
+    background: #3498db; 
+    color: #fff; 
+    border-radius: 50%; 
+    font-weight: bold;
+    transition: 0.3s;
+  }
+  .key:hover {
+    background: #e67e22;
+    transform: scale(1.1);
+  }
+  .key.highlighted { 
+    background: red; 
+  }
+  .connection { 
+    position: absolute; 
+    height: 3px; 
+    background: #2c3e50; 
+    transform-origin: 0 50%; 
+  }
+</style>
+</head>
+<body>
+
+<h1>🌳 B-Tree Visualizer</h1>
+
+<div class="controls">
+  Order (m): <input type="number" id="degree" value="3" min="2" max="6">
+  Value: <input type="number" id="value">
+  <button onclick="insertValue()">➕ Insert</button>
+  <button onclick="deleteValue()">❌ Delete</button>
+  <button onclick="clearTree()">🔄 Clear</button>
+</div>
+
+<div id="treeContainer"></div>
+
+<script>
+class BTreeNode {
+  constructor(order, isLeaf=true){
+    this.order = order;
+    this.keys = [];
+    this.children = [];
+    this.isLeaf = isLeaf;
+  }
+  isFull(){ return this.keys.length === this.order-1; }
+  insertNonFull(key){
+    let i = this.keys.length-1;
+    if(this.isLeaf){
+      this.keys.push(0);
+      while(i>=0 && this.keys[i]>key){ this.keys[i+1]=this.keys[i]; i--; }
+      this.keys[i+1]=key;
+    } else {
+      while(i>=0 && this.keys[i]>key) i--;
+      i++;
+      if(this.children[i].isFull()){ this.splitChild(i); if(this.keys[i]<key) i++; }
+      this.children[i].insertNonFull(key);
+    }
+  }
+  splitChild(i){
+    const order=this.order;
+    const fullChild=this.children[i];
+    const newChild=new BTreeNode(order, fullChild.isLeaf);
+    const mid=Math.floor((order-1)/2);
+    newChild.keys=fullChild.keys.splice(mid+1);
+    const upKey=fullChild.keys.splice(mid,1)[0];
+    if(!fullChild.isLeaf) newChild.children=fullChild.children.splice(mid+1);
+    this.children.splice(i+1,0,newChild);
+    this.keys.splice(i,0,upKey);
+  }
+  search(key){
+    let i=0;
+    while(i<this.keys.length && key>this.keys[i]) i++;
+    if(i<this.keys.length && key===this.keys[i]) return this;
+    return this.isLeaf ? null : this.children[i].search(key);
+  }
+  delete(key){
+    let idx=0;
+    while(idx<this.keys.length && this.keys[idx]<key) idx++;
+    if(idx<this.keys.length && this.keys[idx]===key){
+      if(this.isLeaf) this.keys.splice(idx,1);
+      else this.deleteFromNonLeaf(idx);
+    } else {
+      if(this.isLeaf) return;
+      let flag=(idx===this.keys.length);
+      if(this.children[idx].keys.length<Math.ceil(this.order/2)){
+        if(idx>0 && this.children[idx-1].keys.length>=Math.ceil(this.order/2)){
+          let child=this.children[idx], left=this.children[idx-1];
+          child.keys.unshift(this.keys[idx-1]);
+          if(!child.isLeaf) child.children.unshift(left.children.pop());
+          this.keys[idx-1]=left.keys.pop();
+        } else if(idx<this.keys.length && this.children[idx+1].keys.length>=Math.ceil(this.order/2)){
+          let child=this.children[idx], right=this.children[idx+1];
+          child.keys.push(this.keys[idx]);
+          if(!child.isLeaf) child.children.push(right.children.shift());
+          this.keys[idx]=right.keys.shift();
+        } else {
+          if(idx<this.keys.length) this.merge(idx); else this.merge(idx-1), idx--;
+        }
+      }
+      this.children[idx].delete(key);
+    }
+  }
+  deleteFromNonLeaf(idx){
+    let key=this.keys[idx];
+    if(this.children[idx].keys.length>=Math.ceil(this.order/2)){
+      let pred=this.children[idx]; while(!pred.isLeaf) pred=pred.children[pred.children.length-1];
+      let predKey=pred.keys[pred.keys.length-1];
+      this.keys[idx]=predKey;
+      this.children[idx].delete(predKey);
+    } else if(this.children[idx+1].keys.length>=Math.ceil(this.order/2)){
+      let succ=this.children[idx+1]; while(!succ.isLeaf) succ=succ.children[0];
+      let succKey=succ.keys[0];
+      this.keys[idx]=succKey;
+      this.children[idx+1].delete(succKey);
+    } else { this.merge(idx); this.children[idx].delete(key); }
+  }
+  merge(idx){
+    let child=this.children[idx], sibling=this.children[idx+1];
+    child.keys.push(this.keys[idx], ...sibling.keys);
+    if(!child.isLeaf) child.children.push(...sibling.children);
+    this.keys.splice(idx,1);
+    this.children.splice(idx+1,1);
+  }
+}
+
+class BTree {
+  constructor(order){ this.root=null; this.order=order; }
+  search(k){ return this.root?this.root.search(k):null; }
+  insert(k){
+    if(this.search(k)) return false;
+    if(!this.root){ this.root=new BTreeNode(this.order); this.root.keys.push(k); return true; }
+    if(this.root.isFull()){
+      const newRoot=new BTreeNode(this.order,false);
+      newRoot.children.push(this.root);
+      newRoot.splitChild(0);
+      this.root=newRoot;
+    }
+    this.root.insertNonFull(k); return true;
+  }
+  delete(k){
+    if(!this.root || !this.search(k)) return false;
+    this.root.delete(k);
+    if(this.root.keys.length===0){ this.root=this.root.isLeaf?null:this.root.children[0]; }
+    return true;
+  }
+}
+
+let btree=new BTree(3);
+
+function insertValue(){
+  const val=parseInt(document.getElementById('value').value);
+  const m=parseInt(document.getElementById('degree').value);
+  if(isNaN(val)) return;
+  if(btree.order!==m) btree=new BTree(m);
+  btree.insert(val);
+  document.getElementById('value').value='';
+  visualizeTree();
+}
+function deleteValue(){
+  const val=parseInt(document.getElementById('value').value);
+  if(isNaN(val)) return;
+  btree.delete(val);
+  document.getElementById('value').value='';
+  visualizeTree();
+}
+function clearTree(){ const m=parseInt(document.getElementById('degree').value); btree=new BTree(m); visualizeTree(); }
+
+function visualizeTree(){
+  const container=document.getElementById('treeContainer');
+  container.innerHTML='';
+  if(!btree.root){ container.innerHTML='🌱 Empty B-Tree'; return; }
+  const positions=new Map();
+  const levelHeight=80, nodeWidth=40;
+  const traverse=(node,level,left,right)=>{
+    if(!node) return;
+    const totalWidth=node.keys.length*nodeWidth+10;
+    const centerX=(left+right)/2;
+    const x=centerX-totalWidth/2, y=level*levelHeight;
+    positions.set(node,{x,y});
+    if(!node.isLeaf){
+      const childWidth=(right-left)/node.children.length;
+      for(let i=0;i<node.children.length;i++) traverse(node.children[i],level+1,left+i*childWidth,left+(i+1)*childWidth);
+    }
+  };
+  traverse(btree.root,0,0,1000);
+
+  const draw=(node)=>{
+    if(!node) return;
+    const pos=positions.get(node);
+    const nodeEl=document.createElement('div'); nodeEl.className='node';
+    nodeEl.style.left=pos.x+'px'; nodeEl.style.top=pos.y+'px';
+    for(let key of node.keys){
+      const kEl=document.createElement('div'); kEl.className='key'; kEl.textContent=key; nodeEl.appendChild(kEl);
+    }
+    container.appendChild(nodeEl);
+    if(!node.isLeaf){
+      for(let i=0;i<node.children.length;i++){
+        const child=node.children[i], childPos=positions.get(child);
+        const dx=childPos.x-pos.x, dy=childPos.y-pos.y;
+        const length=Math.sqrt(dx*dx+dy*dy), angle=Math.atan2(dy,dx)*180/Math.PI;
+        const line=document.createElement('div'); line.className='connection';
+        line.style.left=pos.x+nodeEl.offsetWidth/2+'px'; line.style.top=pos.y+nodeEl.offsetHeight+'px';
+        line.style.width=length+'px'; line.style.transform=`rotate(${angle}deg)`;
+        container.appendChild(line);
+        draw(child);
+      }
+    }
+  };
+  draw(btree.root);
+}
+</script>
+
+</body>
+</html>
